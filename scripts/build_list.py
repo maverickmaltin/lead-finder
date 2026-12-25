@@ -191,6 +191,14 @@ def e(s):
     return html.escape(s or "", quote=True)
 
 
+def safe_url(u):
+    # Only allow http(s) links in generated HTML. A scraped link with a
+    # javascript: or data: scheme would run on click (escaping does not stop
+    # the scheme), so collapse anything else to empty / an inert anchor.
+    u = (u or "").strip()
+    return u if u.lower().startswith(("https://", "http://")) else ""
+
+
 def write_html(path, rows, biz, state, today, mode):
     per = {p: sum(1 for r in rows if r["platform"] == p) for p in ORDER}
     name = biz.get("name") or biz.get("website") or "your business"
@@ -204,7 +212,9 @@ def write_html(path, rows, biz, state, today, mode):
     out.append("<div class='filters'><button class='on' data-p='all'>Everyone (%d)</button>%s</div>" % (
         len(rows), "".join("<button data-p='%s'>%s (%d)</button>" % (p, NAMES[p], per[p]) for p in ORDER if per[p])))
     for i, r in enumerate(rows, 1):
-        who = "<a href='%s' target='_blank' rel='noopener'>%s</a>" % (e(r["author_url"]), e(r["author"])) if r["author_url"] else e(r["author"])
+        au = safe_url(r["author_url"])
+        post_url = safe_url(r["url"])
+        who = "<a href='%s' target='_blank' rel='noopener'>%s</a>" % (e(au), e(r["author"])) if au else e(r["author"])
         kind = "comment" if r["kind"] == "comment" else "post"
         ctx = ""
         if r["kind"] == "comment" and (r["on_author"] or r["on_text"]):
@@ -224,9 +234,10 @@ def write_html(path, rows, biz, state, today, mode):
             if r["send_how"]:
                 out.append("<p class='how'>How to send: %s</p>" % e(r["send_how"]))
         out.append("<details><summary>Their full %s</summary><p>%s</p></details>" % (kind, e(r["text"])))
-        out.append("<div class='btns'><a class='btn' href='%s' target='_blank' rel='noopener'>Open their %s</a>%s"
+        open_btn = ("<a class='btn' href='%s' target='_blank' rel='noopener'>Open their %s</a>" % (e(post_url), kind)) if post_url else ""
+        out.append("<div class='btns'>%s%s"
                    "<label class='sentbox'><input type='checkbox' class='sent'> I sent it</label></div></article>" % (
-                       e(r["url"]), kind, "<button class='btn ghost copy'>Copy message</button>" if r["message"] else ""))
+                       open_btn, "<button class='btn ghost copy'>Copy message</button>" if r["message"] else ""))
     out.append("<footer>Made with the free /lead-finder skill for Claude. Read from public posts in your own browser; nothing was liked, followed or sent.</footer>")
     out.append("<script>%s</script></main></body></html>" % JS)
     Path(path).write_text("\n".join(out), encoding="utf-8")
